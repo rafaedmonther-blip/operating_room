@@ -33,7 +33,6 @@
       'Screen'
     ];
 
-    // مسافات Snap صغيرة جداً حتى يلزك فقط من يقترب كلش
     const SNAP_DISTANCES = {
       NIBP_cuff: 0.28,
       SpO2_oximeter: 0.22,
@@ -103,8 +102,8 @@
 
     let useBackSide = false;
     let flipHorizontal = false;
+    let flipScreen180 = true;
     let screenMaterial = null;
-    const flipDigits180InPlace = true;
 
     const waveWidth = 664;
     let sweepX = 0;
@@ -154,7 +153,6 @@
       ctx.restore();
     }
 
-    // قلب كل رقم 180 درجة بمكانه (حتى 9 ما تنقري 6) مع الحفاظ على ترتيب الخانات
     function drawNumBox(text, x, y, w, h, font, color, align = 'right') {
       ctx.save();
       ctx.beginPath();
@@ -163,39 +161,15 @@
 
       ctx.font = font;
       ctx.fillStyle = color;
-      ctx.textBaseline = 'alphabetic';
-      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = align;
 
-      const chars = Array.from(String(text));
-      const widths = chars.map((ch) => ctx.measureText(ch).width);
-      const totalWidth = widths.reduce((a, b) => a + b, 0);
+      const str = String(text);
+      let drawX = x + w - 10;
+      if (align === 'left') drawX = x + 10;
+      else if (align === 'center') drawX = x + w * 0.5;
 
-      let cursorX = x + 6;
-      if (align === 'right') cursorX = x + w - 6 - totalWidth;
-      else if (align === 'center') cursorX = x + (w - totalWidth) / 2;
-
-      const baselineY = y + h - 10;
-      const fontPx = parseInt(font, 10) || 40;
-      const centerY = baselineY - fontPx * 0.35;
-
-      for (let i = 0; i < chars.length; i++) {
-        const ch = chars[i];
-        const cw = widths[i];
-        const chCenterX = cursorX + cw / 2;
-
-        if (flipDigits180InPlace) {
-          ctx.save();
-          ctx.translate(chCenterX, centerY);
-          ctx.rotate(Math.PI);
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(ch, 0, 0);
-          ctx.restore();
-        } else {
-          ctx.fillText(ch, cursorX, baselineY);
-        }
-        cursorX += cw;
-      }
+      ctx.fillText(str, drawX, y + h * 0.52);
       ctx.restore();
     }
 
@@ -233,10 +207,16 @@
       }
       sweepX = (sweepX + step) % waveWidth;
 
+      ctx.save();
       ctx.fillStyle = '#04070a';
       ctx.fillRect(0, 0, 1024, 512);
 
-      // الشريط العلوي
+      // قلب الشاشة بالكامل 180° عند الحاجة حتى تبقى القراءات متماسكة وواضحة
+      if (flipScreen180) {
+        ctx.translate(1024, 512);
+        ctx.rotate(Math.PI);
+      }
+
       ctx.fillStyle = '#10161d';
       ctx.fillRect(0, 0, 1024, 42);
       drawText('00000000  Adult  NoName', 16, 28, 'bold 18px monospace', '#e2e8f0');
@@ -266,7 +246,6 @@
         ctx.moveTo(0, y);
         ctx.lineTo(rightX, y);
       });
-      // تسلسل العمود الأيمن: HR -> SpO2 -> NIBP -> RR
       [172, 298, 412].forEach((y) => {
         ctx.moveTo(rightX, y);
         ctx.lineTo(1024, y);
@@ -328,6 +307,7 @@
       drawText('RR', rightX + 14, 438, 'bold 16px monospace', rrColor);
       drawNumBox(ecgOk ? String(rrVal) : '--', rightX + 120, 432, 210, 70, 'bold 58px monospace', rrColor, 'right');
 
+      ctx.restore();
       monitorTexture.needsUpdate = true;
     }
 
@@ -352,7 +332,6 @@
     function findMonitorScreen(root) {
       const exact = findByAliases(root, MONITOR_SCREEN_NAMES);
       if (exact) return exact;
-
       let fallback = null;
       root.traverse((obj) => {
         if (!fallback && obj.name && obj.name.toLowerCase().includes('screen')) {
@@ -371,14 +350,9 @@
         side: useBackSide ? THREE.BackSide : THREE.FrontSide
       });
 
-      if (screenObj.isMesh) {
-        screenObj.material = screenMaterial;
-      }
-
+      if (screenObj.isMesh) screenObj.material = screenMaterial;
       screenObj.traverse((child) => {
-        if (child.isMesh) {
-          child.material = screenMaterial;
-        }
+        if (child.isMesh) child.material = screenMaterial;
       });
     }
 
@@ -674,10 +648,8 @@
 
     function enforceCameraInsideRoom() {
       if (!roomBounds || roomBounds.isEmpty()) return;
-
       const camMin = roomBounds.min.clone().addScalar(CAMERA_MARGIN);
       const camMax = roomBounds.max.clone().subScalar(CAMERA_MARGIN);
-
       controls.target.clamp(camMin, camMax);
       camera.position.clamp(camMin, camMax);
     }
