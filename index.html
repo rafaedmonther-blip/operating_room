@@ -46,7 +46,6 @@
     const SENSOR_MIN_DIST = 0.06;
     const ROOM_MARGIN = 0.22;
     const CAMERA_MARGIN = 0.30;
-    const OBSTACLE_CLEARANCE = 0.22;
 
     const SENSOR_ORDER = ['NIBP_cuff', 'SpO2_oximeter', 'pad_RA', 'pad_LA', 'pad_LL'];
 
@@ -321,7 +320,6 @@
     const patientSlots = {};
     const tableSlots = {};
     const patientMeshes = [];
-    const obstacleBoxes = [];
     let roomBounds = null;
 
     function findByAliases(root, aliases) {
@@ -368,10 +366,9 @@
       });
     }
 
-    function buildRoomAndObstacles(model) {
+    function buildRoomBounds(model) {
       model.updateMatrixWorld(true);
       patientMeshes.length = 0;
-      obstacleBoxes.length = 0;
 
       const fullBox = new THREE.Box3().setFromObject(model);
       if (!fullBox.isEmpty()) {
@@ -385,26 +382,8 @@
         if (!obj.isMesh) return;
         const name = (obj.name || '').toLowerCase();
         const pName = (obj.parent?.name || '').toLowerCase();
-
         if (name.includes('patient') || pName.includes('patient')) {
           patientMeshes.push(obj);
-          const pBox = new THREE.Box3().setFromObject(obj);
-          if (!pBox.isEmpty()) obstacleBoxes.push(pBox);
-          return;
-        }
-
-        // عوائق ثابتة (ميز / أبواب / أثاث / سرير / أجهزة) لمنع دخول نقطة التمركز والكاميرا بداخلها
-        if (
-          name.includes('door') ||
-          name.includes('cabinet') ||
-          name.includes('table') ||
-          name.includes('tray') ||
-          name.includes('bed') ||
-          name.includes('machine') ||
-          name.includes('monitor')
-        ) {
-          const box = new THREE.Box3().setFromObject(obj);
-          if (!box.isEmpty()) obstacleBoxes.push(box);
         }
       });
     }
@@ -532,7 +511,7 @@
         }
       });
 
-      buildRoomAndObstacles(model);
+      buildRoomBounds(model);
       applyK12ToScreenObject(model);
 
       SENSOR_ORDER.forEach((sensorKey) => {
@@ -677,64 +656,15 @@
       }
     });
 
-    function pushPointOutOfObstacles(pt, clearance) {
-      const out = pt.clone();
-      for (const box of obstacleBoxes) {
-        const expanded = box.clone().expandByScalar(clearance);
-        if (expanded.containsPoint(out)) {
-          const dMinX = Math.abs(out.x - expanded.min.x);
-          const dMaxX = Math.abs(expanded.max.x - out.x);
-          const dMinY = Math.abs(out.y - expanded.min.y);
-          const dMaxY = Math.abs(expanded.max.y - out.y);
-          const dMinZ = Math.abs(out.z - expanded.min.z);
-          const dMaxZ = Math.abs(expanded.max.z - out.z);
-
-          const minSide = Math.min(dMinX, dMaxX, dMinY, dMaxY, dMinZ, dMaxZ);
-          if (minSide === dMinX) out.x = expanded.min.x;
-          else if (minSide === dMaxX) out.x = expanded.max.x;
-          else if (minSide === dMinY) out.y = expanded.min.y;
-          else if (minSide === dMaxY) out.y = expanded.max.y;
-          else if (minSide === dMinZ) out.z = expanded.min.z;
-          else out.z = expanded.max.z;
-        }
-      }
-      return out;
-    }
-
     function enforceCameraInsideRoom() {
       if (!roomBounds || roomBounds.isEmpty()) return;
 
       const camMin = roomBounds.min.clone().addScalar(CAMERA_MARGIN);
       const camMax = roomBounds.max.clone().subScalar(CAMERA_MARGIN);
 
-      // منع دخول نقطة التمركز داخل الميز أو المريض أو الأجهزة
-      controls.target.copy(pushPointOutOfObstacles(controls.target, OBSTACLE_CLEARANCE));
+      // منع خروج الكاميرا والتحكم عبر الحيطان فقط، مع السماح بالمرور داخل المريض والأغراض
       controls.target.clamp(camMin, camMax);
-
-      // منع خروج الكاميرا خارج الحيطان
       camera.position.clamp(camMin, camMax);
-
-      // إرجاع الكاميرا أمام العوائق على خط الرؤية
-      const dir = camera.position.clone().sub(controls.target);
-      const dist = dir.length();
-      if (dist > 1e-4) {
-        dir.divideScalar(dist);
-        const ray = new THREE.Ray(controls.target, dir);
-        const hitPt = new THREE.Vector3();
-        let maxSafeDist = dist;
-
-        for (const box of obstacleBoxes) {
-          if (ray.intersectBox(box, hitPt)) {
-            const d = controls.target.distanceTo(hitPt) - 0.18;
-            if (d > 0.25 && d < maxSafeDist) maxSafeDist = d;
-          }
-        }
-
-        if (maxSafeDist < dist) {
-          camera.position.copy(controls.target).addScaledVector(dir, maxSafeDist);
-          camera.position.clamp(camMin, camMax);
-        }
-      }
     }
 
     window.addEventListener('resize', () => {
