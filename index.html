@@ -42,11 +42,11 @@
       pad_LL: 0.20
     };
 
-    // إزاحة أمان لمنع غرق الليدات داخل جسم المريض
-    const PAD_OUTWARD_LIFT = 0.035;
-    const PATIENT_CLEARANCE = 0.04;
-    const SENSOR_SEPARATION = 0.075;
-    const ROOM_MARGIN = 0.25;
+    const SURFACE_BIAS = 0.012;
+    const SENSOR_MIN_DIST = 0.06;
+    const ROOM_MARGIN = 0.22;
+    const CAMERA_MARGIN = 0.28;
+    const MOVE_SPEED = 2.4;
 
     const SENSOR_ORDER = ['NIBP_cuff', 'SpO2_oximeter', 'pad_RA', 'pad_LA', 'pad_LL'];
 
@@ -79,6 +79,8 @@
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
+    controls.maxDistance = 12;
+    controls.minDistance = 0.4;
 
     scene.add(new THREE.HemisphereLight(0xffffff, 0x475569, 1.35));
     const dirLight = new THREE.DirectionalLight(0xffffff, 1.2);
@@ -103,7 +105,7 @@
     let useBackSide = false;
     let flipHorizontal = false;
     let screenMaterial = null;
-    const upsideDownNumBoxes = false; // إبقاء أرقام الضغط والمراقبة واضحة ومعدولة
+    const upsideDownNumBoxes = false;
 
     const waveWidth = 664;
     let sweepX = 0;
@@ -298,7 +300,6 @@
       drawText(`PR ${spo2Ok ? prVal : '--'}`, rightX + 250, 206, '14px monospace', spo2Ok ? '#39ff4a' : '#475569');
       drawNumBox(spo2Ok ? String(spo2Val) : '--', rightX + 70, 214, 260, 118, 'bold 84px monospace', spo2Color, 'right');
 
-      // ضغط الدم (السايستولك / الدايستولك / المتوسط) بوضوح تام
       const nibpColor = nibpOk ? '#f8fafc' : '#64748b';
       drawText('NIBP mmHg', rightX + 14, 336, 'bold 16px monospace', nibpColor);
       drawText('SYS/DIA', rightX + 135, 336, 'bold 13px monospace', '#94a3b8');
@@ -319,8 +320,10 @@
     const sensorMap = {};
     const patientSlots = {};
     const tableSlots = {};
-    let patientBox = null;
+    const patientMeshes = [];
+    const obstacleBoxes = [];
     let roomBounds = null;
+    let loadedModel = null;
 
     function findByAliases(root, aliases) {
       const lowerSet = new Set(aliases.map((a) => a.toLowerCase()));
@@ -366,63 +369,67 @@
       });
     }
 
-    function computeRoomAndPatientBounds(model) {
+    function buildRoomAndObstacles(model) {
       model.updateMatrixWorld(true);
+      patientMeshes.length = 0;
+      obstacleBoxes.length = 0;
+
       const fullBox = new THREE.Box3().setFromObject(model);
       if (!fullBox.isEmpty()) {
         roomBounds = new THREE.Box3(
-          new THREE.Vector3(fullBox.min.x + ROOM_MARGIN, fullBox.min.y + 0.05, fullBox.min.z + ROOM_MARGIN),
-          new THREE.Vector3(fullBox.max.x - ROOM_MARGIN, fullBox.max.y - 0.15, fullBox.max.z - ROOM_MARGIN)
+          new THREE.Vector3(fullBox.min.x + ROOM_MARGIN, fullBox.min.y + 0.12, fullBox.min.z + ROOM_MARGIN),
+          new THREE.Vector3(fullBox.max.x - ROOM_MARGIN, fullBox.max.y - 0.18, fullBox.max.z - ROOM_MARGIN)
         );
       }
 
-      let pObj = null;
       model.traverse((obj) => {
-        if (!pObj && obj.name && obj.name.toLowerCase().includes('patient')) {
-          pObj = obj;
+        if (!obj.isMesh) return;
+        const name = (obj.name || '').toLowerCase();
+        const pName = (obj.parent?.name || '').toLowerCase();
+
+        if (name.includes('patient') || pName.includes('patient')) {
+          patientMeshes.push(obj);
+          return;
+        }
+
+        // عوائق ثابتة (جدران / أبواب / أثاث كبير) لمنع اختراق الكاميرا والحركة
+        if (name.includes('wall') || name.includes('door') || name.includes('cabinet') || name.includes('table') || name.includes('bed')) {
+          const box = new THREE.Box3().setFromObject(obj);
+          if (!box.isEmpty()) obstacleBoxes.push(box);
         }
       });
-      if (pObj) {
-        const b = new THREE.Box3().setFromObject(pObj);
-        if (!b.isEmpty()) patientBox = b;
-      }
     }
 
-    function clampWorldToRoomAndPatient(worldPos, sensorKey) {
+    function isSensorObject(obj) {
+      let cur = obj;
+      while (cur) {
+        if (cur.userData && cur.userData.sensorKey) return true;
+        cur = cur.parent;
+      }
+      return false;
+    }
+
+    function resolveSensorCollisions(activeKey, worldPos) {
       const out = worldPos.clone();
 
-      // حصر الحركة داخل الغرفة ومنع الخروج أو الدخول بالحيطان/البيبان
+      // حصر داخل حدود الغرفة فقط
       if (roomBounds && !roomBounds.isEmpty()) {
         out.x = THREE.MathUtils.clamp(out.x, roomBounds.min.x, roomBounds.max.x);
         out.y = THREE.MathUtils.clamp(out.y, roomBounds.min.y, roomBounds.max.y);
         out.z = THREE.MathUtils.clamp(out.z, roomBounds.min.z, roomBounds.max.z);
       }
 
-      // منع الغرق داخل جسم المريض أثناء السحب
-      if (patientBox && !patientBox.isEmpty()) {
-        const isChestPad = sensorKey === 'pad_RA' || sensorKey === 'pad_LA' || sensorKey === 'pad_LL';
-        const expanded = patientBox.clone().expandByScalar(isChestPad ? PATIENT_CLEARANCE : 0.02);
-        if (expanded.containsPoint(out)) {
-          const center = expanded.getCenter(new THREE.Vector3());
-          const dir = out.clone().sub(center);
-          if (dir.lengthSq() < 1e-6) dir.set(0, 1, 0);
-          dir.normalize();
-          out.copy(center).addScaledVector(dir, expanded.getSize(new THREE.Vector3()).length() * 0.35);
-          out.y = Math.max(out.y, expanded.max.y + 0.01);
-        }
-      }
-
-      // منع التداخل بين المستشعرات والأدوات الأخرى
+      // منع التداخل بين المستشعرات والأدوات الأخرى عند التحريك
       SENSOR_ORDER.forEach((otherKey) => {
-        if (otherKey === sensorKey) return;
-        const otherObj = sensorMap[otherKey];
-        if (!otherObj) return;
-        const otherPos = otherObj.getWorldPosition(new THREE.Vector3());
+        if (otherKey === activeKey) return;
+        const other = sensorMap[otherKey];
+        if (!other) return;
+        const otherPos = other.getWorldPosition(new THREE.Vector3());
         const diff = out.clone().sub(otherPos);
         const dist = diff.length();
-        if (dist > 1e-5 && dist < SENSOR_SEPARATION) {
+        if (dist > 1e-5 && dist < SENSOR_MIN_DIST) {
           diff.normalize();
-          out.copy(otherPos).addScaledVector(diff, SENSOR_SEPARATION);
+          out.copy(otherPos).addScaledVector(diff, SENSOR_MIN_DIST);
         }
       });
 
@@ -497,13 +504,14 @@
       const parentQuatInv = new THREE.Quaternion();
       parent.getWorldQuaternion(parentQuatInv).invert();
 
-      const safePos = clampWorldToRoomAndPatient(slot.pos, key);
-      obj.position.copy(parent.worldToLocal(safePos));
+      // نفس نظام الالتصاق القديم بدون رفع أو طيران
+      obj.position.copy(parent.worldToLocal(slot.pos.clone()));
       obj.quaternion.copy(parentQuatInv.multiply(slot.quat.clone()));
       attachedState[key] = true;
     }
 
     function bindSceneSensors(model) {
+      loadedModel = model;
       draggableObjects.length = 0;
       model.updateMatrixWorld(true);
 
@@ -528,7 +536,7 @@
         }
       });
 
-      computeRoomAndPatientBounds(model);
+      buildRoomAndObstacles(model);
       applyK12ToScreenObject(model);
 
       SENSOR_ORDER.forEach((sensorKey) => {
@@ -544,18 +552,6 @@
         const quat = new THREE.Quaternion();
         sensorObj.getWorldPosition(pos);
         sensorObj.getWorldQuaternion(quat);
-
-        // رفع الليدات للخارج قليلاً حتى لا تغرق داخل صدر المريض
-        if (sensorKey === 'pad_RA' || sensorKey === 'pad_LA' || sensorKey === 'pad_LL') {
-          const normal = new THREE.Vector3(0, 1, 0).applyQuaternion(quat).normalize();
-          if (patientBox && !patientBox.isEmpty()) {
-            const pCenter = patientBox.getCenter(new THREE.Vector3());
-            const outward = pos.clone().sub(pCenter);
-            if (outward.dot(normal) < 0) normal.negate();
-          }
-          pos.addScaledVector(normal, PAD_OUTWARD_LIFT);
-        }
-
         patientSlots[sensorKey] = { pos, quat };
       });
 
@@ -626,12 +622,28 @@
       if (!activeSensor) return;
       setPointer(e);
       raycaster.setFromCamera(pointer, camera);
-      if (raycaster.ray.intersectPlane(dragPlane, hitPoint)) {
-        const key = activeSensor.userData.sensorKey;
-        const safeWorld = clampWorldToRoomAndPatient(hitPoint, key);
-        const parent = activeSensor.parent || scene;
-        activeSensor.position.copy(parent.worldToLocal(safeWorld));
+
+      const key = activeSensor.userData.sensorKey;
+      let targetWorld = null;
+
+      // فحص ملامسة سطح المريض أولاً لمنع الغرق داخل الجسم
+      if (patientMeshes.length) {
+        const pHits = raycaster.intersectObjects(patientMeshes, true);
+        if (pHits.length) {
+          const hit = pHits[0];
+          const n = hit.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize() : new THREE.Vector3(0, 1, 0);
+          targetWorld = hit.point.clone().addScaledVector(n, SURFACE_BIAS);
+        }
       }
+
+      if (!targetWorld && raycaster.ray.intersectPlane(dragPlane, hitPoint)) {
+        targetWorld = hitPoint.clone();
+      }
+
+      if (!targetWorld) return;
+      const safeWorld = resolveSensorCollisions(key, targetWorld);
+      const parent = activeSensor.parent || scene;
+      activeSensor.position.copy(parent.worldToLocal(safeWorld));
     });
 
     window.addEventListener('pointerup', () => {
@@ -644,7 +656,7 @@
       if (slot && currentWorld.distanceTo(slot.pos) <= maxSnap) {
         snapToSavedPatientSlot(key, activeSensor);
       } else {
-        const safeWorld = clampWorldToRoomAndPatient(currentWorld, key);
+        const safeWorld = resolveSensorCollisions(key, currentWorld);
         const parent = activeSensor.parent || scene;
         activeSensor.position.copy(parent.worldToLocal(safeWorld));
         attachedState[key] = false;
@@ -654,8 +666,12 @@
       controls.enabled = true;
     });
 
+    // حركة متحكم الكاميرا داخل الغرفة (WASD / الأسهم)
+    const keysDown = new Set();
     window.addEventListener('keydown', (e) => {
       const k = e.key.toLowerCase();
+      keysDown.add(k);
+
       if (k === 'b' && screenMaterial) {
         useBackSide = !useBackSide;
         screenMaterial.side = useBackSide ? THREE.BackSide : THREE.FrontSide;
@@ -670,6 +686,42 @@
       }
     });
 
+    window.addEventListener('keyup', (e) => {
+      keysDown.delete(e.key.toLowerCase());
+    });
+
+    function enforceCameraInsideRoom() {
+      if (!roomBounds || roomBounds.isEmpty()) return;
+
+      const camMin = roomBounds.min.clone().addScalar(CAMERA_MARGIN);
+      const camMax = roomBounds.max.clone().subScalar(CAMERA_MARGIN);
+
+      controls.target.clamp(camMin, camMax);
+      camera.position.clamp(camMin, camMax);
+
+      // منع دخول الكاميرا داخل العوائق/الجدران على خط الرؤية
+      const dir = camera.position.clone().sub(controls.target);
+      const dist = dir.length();
+      if (dist > 1e-4) {
+        dir.divideScalar(dist);
+        const ray = new THREE.Ray(controls.target, dir);
+        const hitPt = new THREE.Vector3();
+        let maxSafeDist = dist;
+
+        for (const box of obstacleBoxes) {
+          if (ray.intersectBox(box, hitPt)) {
+            const d = controls.target.distanceTo(hitPt) - 0.15;
+            if (d > 0.2 && d < maxSafeDist) maxSafeDist = d;
+          }
+        }
+
+        if (maxSafeDist < dist) {
+          camera.position.copy(controls.target).addScaledVector(dir, maxSafeDist);
+          camera.position.clamp(camMin, camMax);
+        }
+      }
+    }
+
     window.addEventListener('resize', () => {
       camera.aspect = window.innerWidth / window.innerHeight;
       camera.updateProjectionMatrix();
@@ -681,8 +733,29 @@
       requestAnimationFrame(animate);
       const dt = Math.min(0.05, (now - lastTime) / 1000);
       lastTime = now;
+
+      // تحريك الكاميرا والهدف معاً داخل الغرفة
+      const forward = new THREE.Vector3();
+      camera.getWorldDirection(forward);
+      forward.y = 0;
+      if (forward.lengthSq() > 1e-6) forward.normalize();
+      const right = new THREE.Vector3().crossVectors(forward, camera.up).normalize();
+      const move = new THREE.Vector3();
+
+      if (keysDown.has('w') || keysDown.has('arrowup')) move.add(forward);
+      if (keysDown.has('s') || keysDown.has('arrowdown')) move.sub(forward);
+      if (keysDown.has('d') || keysDown.has('arrowright')) move.add(right);
+      if (keysDown.has('a') || keysDown.has('arrowleft')) move.sub(right);
+
+      if (move.lengthSq() > 0) {
+        move.normalize().multiplyScalar(MOVE_SPEED * dt);
+        camera.position.add(move);
+        controls.target.add(move);
+      }
+
       drawK12Monitor(dt);
       controls.update();
+      enforceCameraInsideRoom();
       renderer.render(scene, camera);
     }
     requestAnimationFrame(animate);
