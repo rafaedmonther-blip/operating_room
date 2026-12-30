@@ -104,7 +104,7 @@
     let useBackSide = false;
     let flipHorizontal = false;
     let screenMaterial = null;
-    const upsideDownNumBoxes = true;
+    const rotateEachDigit180 = true;
 
     const waveWidth = 664;
     let sweepX = 0;
@@ -154,6 +154,7 @@
       ctx.restore();
     }
 
+    // قلب كل رقم بمكانه 180 درجة دون تغيير ترتيب الخانات أو الجهة العامة
     function drawNumBox(text, x, y, w, h, font, color, align = 'right') {
       ctx.save();
       ctx.beginPath();
@@ -165,26 +166,35 @@
       ctx.textBaseline = 'alphabetic';
       ctx.textAlign = 'left';
 
-      const textWidth = ctx.measureText(text).width;
-      let startX = x + 6;
-      if (align === 'right') startX = x + w - 6 - textWidth;
-      else if (align === 'center') startX = x + (w - textWidth) / 2;
+      const chars = Array.from(String(text));
+      const widths = chars.map((ch) => ctx.measureText(ch).width);
+      const totalWidth = widths.reduce((a, b) => a + b, 0);
+
+      let cursorX = x + 6;
+      if (align === 'right') cursorX = x + w - 6 - totalWidth;
+      else if (align === 'center') cursorX = x + (w - totalWidth) / 2;
 
       const baselineY = y + h - 10;
-      const metrics = ctx.measureText(text);
-      const ascent = metrics.actualBoundingBoxAscent || parseInt(font, 10) * 0.72;
-      const descent = metrics.actualBoundingBoxDescent || parseInt(font, 10) * 0.18;
-      const centerX = startX + textWidth / 2;
-      const centerY = baselineY - (ascent - descent) / 2;
+      const fontPx = parseInt(font, 10) || 40;
+      const centerY = baselineY - fontPx * 0.35;
 
-      if (upsideDownNumBoxes) {
-        ctx.translate(centerX, centerY);
-        ctx.scale(-1, -1);
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(text, 0, 0);
-      } else {
-        ctx.fillText(text, startX, baselineY);
+      for (let i = 0; i < chars.length; i++) {
+        const ch = chars[i];
+        const cw = widths[i];
+        const chCenterX = cursorX + cw / 2;
+
+        if (rotateEachDigit180) {
+          ctx.save();
+          ctx.translate(chCenterX, centerY);
+          ctx.rotate(Math.PI);
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(ch, 0, 0);
+          ctx.restore();
+        } else {
+          ctx.fillText(ch, cursorX, baselineY);
+        }
+        cursorX += cw;
       }
       ctx.restore();
     }
@@ -662,7 +672,6 @@
       const camMin = roomBounds.min.clone().addScalar(CAMERA_MARGIN);
       const camMax = roomBounds.max.clone().subScalar(CAMERA_MARGIN);
 
-      // منع خروج الكاميرا والتحكم عبر الحيطان فقط، مع السماح بالمرور داخل المريض والأغراض
       controls.target.clamp(camMin, camMax);
       camera.position.clamp(camMin, camMax);
     }
