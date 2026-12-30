@@ -104,6 +104,7 @@
     let useBackSide = false;
     let flipHorizontal = false;
     let screenMaterial = null;
+    const flipDigits180InPlace = true;
 
     const waveWidth = 664;
     let sweepX = 0;
@@ -153,6 +154,7 @@
       ctx.restore();
     }
 
+    // قلب كل رقم 180 درجة بمكانه (حتى 9 ما تنقري 6) مع الحفاظ على ترتيب الخانات
     function drawNumBox(text, x, y, w, h, font, color, align = 'right') {
       ctx.save();
       ctx.beginPath();
@@ -164,14 +166,36 @@
       ctx.textBaseline = 'alphabetic';
       ctx.textAlign = 'left';
 
-      const str = String(text);
-      const textWidth = ctx.measureText(str).width;
-      let startX = x + 6;
-      if (align === 'right') startX = x + w - 6 - textWidth;
-      else if (align === 'center') startX = x + (w - textWidth) / 2;
+      const chars = Array.from(String(text));
+      const widths = chars.map((ch) => ctx.measureText(ch).width);
+      const totalWidth = widths.reduce((a, b) => a + b, 0);
+
+      let cursorX = x + 6;
+      if (align === 'right') cursorX = x + w - 6 - totalWidth;
+      else if (align === 'center') cursorX = x + (w - totalWidth) / 2;
 
       const baselineY = y + h - 10;
-      ctx.fillText(str, startX, baselineY);
+      const fontPx = parseInt(font, 10) || 40;
+      const centerY = baselineY - fontPx * 0.35;
+
+      for (let i = 0; i < chars.length; i++) {
+        const ch = chars[i];
+        const cw = widths[i];
+        const chCenterX = cursorX + cw / 2;
+
+        if (flipDigits180InPlace) {
+          ctx.save();
+          ctx.translate(chCenterX, centerY);
+          ctx.rotate(Math.PI);
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(ch, 0, 0);
+          ctx.restore();
+        } else {
+          ctx.fillText(ch, cursorX, baselineY);
+        }
+        cursorX += cw;
+      }
       ctx.restore();
     }
 
@@ -242,7 +266,7 @@
         ctx.moveTo(0, y);
         ctx.lineTo(rightX, y);
       });
-      // فواصل العمود الأيمن بنفس ترتيب المونيتر الحقيقي: HR -> SpO2 -> NIBP -> RR
+      // تسلسل العمود الأيمن: HR -> SpO2 -> NIBP -> RR
       [172, 298, 412].forEach((y) => {
         ctx.moveTo(rightX, y);
         ctx.lineTo(1024, y);
@@ -277,19 +301,19 @@
       drawChannel(plethBuf, 364, 32, spo2Ok ? '#ff6a2b' : '#475569', 'Pleth', '', '');
       drawChannel(respBuf, 460, 30, ecgOk ? '#facc15' : '#475569', 'RESP', '', '');
 
-      // 1. HR (أول خانة بالعمود الأيمن)
+      // 1. HR
       const hrColor = ecgOk ? '#39ff4a' : '#ef4444';
       drawText('HR', rightX + 14, 68, 'bold 18px monospace', hrColor);
       drawNumBox(ecgOk ? String(hrVal) : '--', rightX + 70, 50, 260, 114, 'bold 92px monospace', hrColor, 'right');
 
-      // 2. %SpO2 (ثاني خانة)
+      // 2. %SpO2
       const spo2Color = spo2Ok ? '#ff6a2b' : '#475569';
       drawText('%SpO2', rightX + 14, 198, 'bold 18px monospace', spo2Color);
       drawText('PI 2.3', rightX + 110, 198, '14px monospace', '#e2e8f0');
       drawText(`PR ${spo2Ok ? prVal : '--'}`, rightX + 250, 198, '14px monospace', spo2Ok ? '#39ff4a' : '#475569');
       drawNumBox(spo2Ok ? String(spo2Val) : '--', rightX + 70, 202, 260, 90, 'bold 78px monospace', spo2Color, 'right');
 
-      // 3. NIBP (ثالث خانة - السايستولك / الدايستولك + المتوسط)
+      // 3. NIBP (السايستولك / الدايستولك + المتوسط)
       const nibpColor = nibpOk ? '#f8fafc' : '#64748b';
       drawText('NIBP mmHg', rightX + 14, 322, 'bold 16px monospace', nibpColor);
       drawText('SYS/DIA', rightX + 135, 322, 'bold 13px monospace', '#94a3b8');
@@ -299,7 +323,7 @@
       drawNumBox(nibpOk ? String(diaVal) : '--', rightX + 148, 330, 110, 68, 'bold 48px monospace', nibpColor, 'center');
       drawNumBox(nibpOk ? `(${mapVal})` : 'OFF', rightX + 262, 330, 76, 68, 'bold 22px monospace', nibpColor, 'center');
 
-      // 4. RR (رابع خانة)
+      // 4. RR
       const rrColor = ecgOk ? '#facc15' : '#64748b';
       drawText('RR', rightX + 14, 438, 'bold 16px monospace', rrColor);
       drawNumBox(ecgOk ? String(rrVal) : '--', rightX + 120, 432, 210, 70, 'bold 58px monospace', rrColor, 'right');
