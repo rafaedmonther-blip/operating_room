@@ -85,12 +85,13 @@
     dirLight.position.set(5, 10, 7);
     scene.add(dirLight);
 
+    // ===== شاشة K12 بمقاس 1024x512 =====
     const monitorCanvas = document.createElement('canvas');
     monitorCanvas.width = 1024;
     monitorCanvas.height = 512;
     const ctx = monitorCanvas.getContext('2d');
     const monitorTexture = new THREE.CanvasTexture(monitorCanvas);
-    monitorTexture.flipY = false;
+    monitorTexture.flipY = true;
     monitorTexture.generateMipmaps = false;
     monitorTexture.minFilter = THREE.LinearFilter;
     monitorTexture.magFilter = THREE.LinearFilter;
@@ -151,7 +152,6 @@
       ctx.restore();
     }
 
-    // دوران كل رقم 180 درجة في مكانه فقط
     function drawNumBox(text, x, y, w, h, font, color, align = 'right') {
       ctx.save();
       ctx.beginPath();
@@ -161,18 +161,14 @@
       ctx.font = font;
       ctx.fillStyle = color;
       ctx.textBaseline = 'middle';
-      ctx.textAlign = 'center';
+      ctx.textAlign = align;
 
       const str = String(text);
-      const textWidth = ctx.measureText(str).width;
-      let cx = x + w - 8 - textWidth * 0.5;
-      if (align === 'left') cx = x + 8 + textWidth * 0.5;
-      else if (align === 'center') cx = x + w * 0.5;
-      const cy = y + h * 0.52;
+      let drawX = x + w - 10;
+      if (align === 'left') drawX = x + 10;
+      else if (align === 'center') drawX = x + w * 0.5;
 
-      ctx.translate(cx, cy);
-      ctx.rotate(Math.PI);
-      ctx.fillText(str, 0, 0);
+      ctx.fillText(str, drawX, y + h * 0.54);
       ctx.restore();
     }
 
@@ -189,7 +185,7 @@
         const jitter = Math.floor(Math.random() * 5) - 2;
         hrVal = Math.max(58, Math.min(69, 62 + jitter));
         prVal = hrVal;
-        spo2Val = Math.random() < 0.22 ? 97 : 98;
+        spo2Val = Math.random() < 0.25 ? 97 : 98;
         rrVal = Math.max(18, Math.min(21, 20 + (Math.floor(Math.random() * 3) - 1)));
         sysVal = Math.max(112, Math.min(126, 118 + (Math.floor(Math.random() * 5) - 2)));
         diaVal = Math.max(68, Math.min(78, 72 + (Math.floor(Math.random() * 5) - 2)));
@@ -213,10 +209,12 @@
       ctx.fillStyle = '#04070a';
       ctx.fillRect(0, 0, 1024, 512);
 
+      // الشريط العلوي
       ctx.fillStyle = '#10161d';
       ctx.fillRect(0, 0, 1024, 42);
       drawText('00000000  Adult  NoName', 16, 28, 'bold 18px monospace', '#e2e8f0');
 
+      const okCount = (ecgOk ? 1 : 0) + (spo2Ok ? 1 : 0) + (nibpOk ? 1 : 0);
       const missing = [];
       if (!ecgOk) missing.push(`ECG ${leadsCount}/3`);
       if (!spo2Ok) missing.push('SpO2');
@@ -224,12 +222,12 @@
 
       if (missing.length) {
         ctx.fillStyle = '#dc2626';
-        ctx.fillRect(430, 7, 330, 28);
-        drawText(`OFF: ${missing.join(' | ')}`, 445, 26, 'bold 15px monospace', '#ffffff');
+        ctx.fillRect(420, 7, 360, 28);
+        drawText(`OFF: ${missing.join(' | ')}`, 436, 26, 'bold 15px monospace', '#ffffff');
       } else {
         ctx.fillStyle = '#16a34a';
-        ctx.fillRect(580, 7, 180, 28);
-        drawText('SENSORS: 3/3 OK', 598, 26, 'bold 15px monospace', '#ffffff');
+        ctx.fillRect(560, 7, 220, 28);
+        drawText(`SENSORS: ${okCount}/3 OK`, 582, 26, 'bold 15px monospace', '#ffffff');
       }
 
       const rightX = 682;
@@ -242,13 +240,14 @@
         ctx.moveTo(0, y);
         ctx.lineTo(rightX, y);
       });
+      // فواصل العمود الأيمن: HR -> SpO2 -> NIBP -> RR
       [172, 298, 412].forEach((y) => {
         ctx.moveTo(rightX, y);
         ctx.lineTo(1024, y);
       });
       ctx.stroke();
 
-      drawText('25 mm/s X1 MON  S-T +0.19', 190, 62, '14px monospace', '#39ff4a');
+      drawText('25 mm/s X1 MON  S-T +0.19 mV', 180, 62, '14px monospace', '#39ff4a');
       drawText('12.5 mm/s X1', 168, 422, '14px monospace', '#facc15');
 
       function drawChannel(buf, yCenter, amp, color, label, gainText, stText) {
@@ -276,16 +275,19 @@
       drawChannel(plethBuf, 364, 32, spo2Ok ? '#ff6a2b' : '#475569', 'Pleth', '', '');
       drawChannel(respBuf, 460, 30, ecgOk ? '#facc15' : '#475569', 'RESP', '', '');
 
+      // 1. HR (ECG 3 leads)
       const hrColor = ecgOk ? '#39ff4a' : '#ef4444';
       drawText('HR', rightX + 14, 68, 'bold 18px monospace', hrColor);
       drawNumBox(ecgOk ? String(hrVal) : '--', rightX + 70, 50, 260, 114, 'bold 92px monospace', hrColor, 'right');
 
+      // 2. %SpO2 (SpO2_oximeter)
       const spo2Color = spo2Ok ? '#ff6a2b' : '#475569';
       drawText('%SpO2', rightX + 14, 198, 'bold 18px monospace', spo2Color);
       drawText('PI 2.3', rightX + 110, 198, '14px monospace', '#e2e8f0');
       drawText(`PR ${spo2Ok ? prVal : '--'}`, rightX + 250, 198, '14px monospace', spo2Ok ? '#39ff4a' : '#475569');
       drawNumBox(spo2Ok ? String(spo2Val) : '--', rightX + 70, 202, 260, 90, 'bold 78px monospace', spo2Color, 'right');
 
+      // 3. NIBP (NIBP_cuff)
       const nibpColor = nibpOk ? '#f8fafc' : '#64748b';
       drawText('NIBP mmHg', rightX + 14, 322, 'bold 16px monospace', nibpColor);
       drawText('SYS/DIA', rightX + 135, 322, 'bold 13px monospace', '#94a3b8');
@@ -295,6 +297,7 @@
       drawNumBox(nibpOk ? String(diaVal) : '--', rightX + 148, 330, 110, 68, 'bold 48px monospace', nibpColor, 'center');
       drawNumBox(nibpOk ? `(${mapVal})` : 'OFF', rightX + 262, 330, 76, 68, 'bold 22px monospace', nibpColor, 'center');
 
+      // 4. RR (ECG 3 leads)
       const rrColor = ecgOk ? '#facc15' : '#64748b';
       drawText('RR', rightX + 14, 438, 'bold 16px monospace', rrColor);
       drawNumBox(ecgOk ? String(rrVal) : '--', rightX + 120, 432, 210, 70, 'bold 58px monospace', rrColor, 'right');
