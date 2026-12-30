@@ -85,7 +85,6 @@
     dirLight.position.set(5, 10, 7);
     scene.add(dirLight);
 
-    // ===== شاشة K12 بمقاس 1024x512 =====
     const monitorCanvas = document.createElement('canvas');
     monitorCanvas.width = 1024;
     monitorCanvas.height = 512;
@@ -102,7 +101,6 @@
 
     let useBackSide = false;
     let flipHorizontal = false;
-    let flipScreen180 = true;
     let screenMaterial = null;
 
     const waveWidth = 664;
@@ -153,6 +151,7 @@
       ctx.restore();
     }
 
+    // دوران كل رقم 180 درجة في مكانه فقط
     function drawNumBox(text, x, y, w, h, font, color, align = 'right') {
       ctx.save();
       ctx.beginPath();
@@ -162,14 +161,18 @@
       ctx.font = font;
       ctx.fillStyle = color;
       ctx.textBaseline = 'middle';
-      ctx.textAlign = align;
+      ctx.textAlign = 'center';
 
       const str = String(text);
-      let drawX = x + w - 10;
-      if (align === 'left') drawX = x + 10;
-      else if (align === 'center') drawX = x + w * 0.5;
+      const textWidth = ctx.measureText(str).width;
+      let cx = x + w - 8 - textWidth * 0.5;
+      if (align === 'left') cx = x + 8 + textWidth * 0.5;
+      else if (align === 'center') cx = x + w * 0.5;
+      const cy = y + h * 0.52;
 
-      ctx.fillText(str, drawX, y + h * 0.52);
+      ctx.translate(cx, cy);
+      ctx.rotate(Math.PI);
+      ctx.fillText(str, 0, 0);
       ctx.restore();
     }
 
@@ -207,15 +210,8 @@
       }
       sweepX = (sweepX + step) % waveWidth;
 
-      ctx.save();
       ctx.fillStyle = '#04070a';
       ctx.fillRect(0, 0, 1024, 512);
-
-      // قلب الشاشة بالكامل 180° عند الحاجة حتى تبقى القراءات متماسكة وواضحة
-      if (flipScreen180) {
-        ctx.translate(1024, 512);
-        ctx.rotate(Math.PI);
-      }
 
       ctx.fillStyle = '#10161d';
       ctx.fillRect(0, 0, 1024, 42);
@@ -280,19 +276,16 @@
       drawChannel(plethBuf, 364, 32, spo2Ok ? '#ff6a2b' : '#475569', 'Pleth', '', '');
       drawChannel(respBuf, 460, 30, ecgOk ? '#facc15' : '#475569', 'RESP', '', '');
 
-      // 1. HR
       const hrColor = ecgOk ? '#39ff4a' : '#ef4444';
       drawText('HR', rightX + 14, 68, 'bold 18px monospace', hrColor);
       drawNumBox(ecgOk ? String(hrVal) : '--', rightX + 70, 50, 260, 114, 'bold 92px monospace', hrColor, 'right');
 
-      // 2. %SpO2
       const spo2Color = spo2Ok ? '#ff6a2b' : '#475569';
       drawText('%SpO2', rightX + 14, 198, 'bold 18px monospace', spo2Color);
       drawText('PI 2.3', rightX + 110, 198, '14px monospace', '#e2e8f0');
       drawText(`PR ${spo2Ok ? prVal : '--'}`, rightX + 250, 198, '14px monospace', spo2Ok ? '#39ff4a' : '#475569');
       drawNumBox(spo2Ok ? String(spo2Val) : '--', rightX + 70, 202, 260, 90, 'bold 78px monospace', spo2Color, 'right');
 
-      // 3. NIBP (السايستولك / الدايستولك + المتوسط)
       const nibpColor = nibpOk ? '#f8fafc' : '#64748b';
       drawText('NIBP mmHg', rightX + 14, 322, 'bold 16px monospace', nibpColor);
       drawText('SYS/DIA', rightX + 135, 322, 'bold 13px monospace', '#94a3b8');
@@ -302,12 +295,10 @@
       drawNumBox(nibpOk ? String(diaVal) : '--', rightX + 148, 330, 110, 68, 'bold 48px monospace', nibpColor, 'center');
       drawNumBox(nibpOk ? `(${mapVal})` : 'OFF', rightX + 262, 330, 76, 68, 'bold 22px monospace', nibpColor, 'center');
 
-      // 4. RR
       const rrColor = ecgOk ? '#facc15' : '#64748b';
       drawText('RR', rightX + 14, 438, 'bold 16px monospace', rrColor);
       drawNumBox(ecgOk ? String(rrVal) : '--', rightX + 120, 432, 210, 70, 'bold 58px monospace', rrColor, 'right');
 
-      ctx.restore();
       monitorTexture.needsUpdate = true;
     }
 
