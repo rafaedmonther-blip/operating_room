@@ -10,14 +10,19 @@
     /* === Pre-Op Patient Chart Drawer (Isolated from K12 & FBX) === */
     #preopEdgeBtn{position:fixed;top:16px;right:16px;z-index:50;padding:10px 14px;border-radius:12px;border:1px solid rgba(56,189,248,.5);background:rgba(15,23,38,.94);color:#e0f2fe;font-family:inherit;font-weight:700;font-size:13px;cursor:pointer;backdrop-filter:blur(8px);box-shadow:0 8px 22px rgba(0,0,0,.4)}
     #preopEdgeBtn:hover{border-color:#38bdf8}
-    #preopDrawer{position:fixed;top:64px;right:16px;width:min(380px,calc(100vw - 32px));max-height:calc(100vh - 86px);overflow:auto;z-index:60;display:none;background:rgba(13,21,33,.96);color:#f1f5f9;border:1px solid rgba(148,163,184,.28);border-radius:16px;padding:14px;font-family:inherit;direction:rtl;backdrop-filter:blur(10px);box-shadow:0 20px 45px rgba(0,0,0,.55)}
+    #preopDrawer{position:fixed;top:64px;right:16px;width:min(390px,calc(100vw - 32px));max-height:calc(100vh - 86px);overflow:auto;z-index:60;display:none;background:rgba(13,21,33,.96);color:#f1f5f9;border:1px solid rgba(148,163,184,.28);border-radius:16px;padding:14px;font-family:inherit;direction:rtl;backdrop-filter:blur(10px);box-shadow:0 20px 45px rgba(0,0,0,.55)}
     #preopDrawer.open{display:block}
     #preopDrawer .q-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:8px 0}
-    #preopDrawer button,#preopDrawer input[type="text"]{font-family:inherit;border-radius:9px;border:1px solid rgba(148,163,184,.28);background:#132236;color:#f1f5f9;padding:7px 9px;font-size:12px;cursor:pointer}
+    #preopDrawer button,#preopDrawer input[type="text"],#preopDrawer select{font-family:inherit;border-radius:9px;border:1px solid rgba(148,163,184,.28);background:#132236;color:#f1f5f9;padding:7px 9px;font-size:12px;cursor:pointer}
     #preopDrawer button:hover:not(:disabled){border-color:#38bdf8}
     #preopDrawer button:disabled{opacity:.45;cursor:not-allowed}
     #preopDrawer button.active-pick{border-color:#38bdf8;background:rgba(56,189,248,.22);color:#e0f2fe}
     #preopDrawer .reply{background:rgba(2,6,23,.72);border:1px solid rgba(148,163,184,.22);border-radius:10px;padding:9px;font-size:12.5px;min-height:46px;line-height:1.6;margin-bottom:8px}
+    #preopDrawer .obs-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:6px}
+    #preopDrawer .obs-box{background:rgba(2,6,23,.55);border:1px solid rgba(148,163,184,.18);border-radius:10px;padding:6px;text-align:center}
+    #preopDrawer .obs-title{font-size:11px;color:#bae6fd;margin-bottom:5px;font-weight:700}
+    #preopDrawer .obs-btns{display:flex;gap:4px}
+    #preopDrawer .obs-btns button{flex:1;padding:5px 4px;font-size:11.5px}
     #preopDrawer .step2{display:none;margin-top:8px;padding:9px;border-radius:10px;border:1px dashed rgba(245,158,11,.6);background:rgba(245,158,11,.08)}
     #preopDrawer .step2.show{display:block}
   </style>
@@ -706,7 +711,8 @@
       <button type="button" data-pq="age">ما العمر؟</button>
       <button type="button" data-pq="fasting">التزمت بالصيام؟</button>
       <button type="button" data-pq="smoking">مدخن؟</button>
-      <button type="button" data-pq="fear" style="grid-column:span 2;">خايف؟</button>
+      <button type="button" data-pq="fear">خايف؟</button>
+      <button type="button" data-pq="annoyed">متضايق؟</button>
     </div>
 
     <div style="display:flex;gap:6px;margin-bottom:8px;">
@@ -716,17 +722,39 @@
 
     <div class="reply" id="preopReply">اضغط سؤالاً أو اكتب سؤالك ليُسمع رد المريض فقط.</div>
 
-    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;align-items:center;">
       <button type="button" id="preopRecBtn">تسجيل رد بالمايك</button>
       <button type="button" id="preopStopRecBtn" disabled>إيقاف التسجيل</button>
+      <select id="preopToneSel" title="نبرة صوت المريض">
+        <option value="normal">نبرة: طبيعي</option>
+        <option value="gritty">نبرة: خشن خفيف</option>
+        <option value="deep">نبرة: أثقل شوية</option>
+      </select>
       <button type="button" id="preopExportBtn">تصدير audio-map.json</button>
     </div>
 
-    <div style="display:flex;gap:6px;margin-bottom:6px;">
-      <button type="button" data-pm="match" style="flex:1;">مطابق</button>
-      <button type="button" data-pm="no" style="flex:1;">لا</button>
-      <button type="button" data-pf="afraid" style="flex:1;">خائف</button>
-      <button type="button" data-pf="no" style="flex:1;">لا</button>
+    <div class="obs-grid">
+      <div class="obs-box">
+        <div class="obs-title">مطابقة</div>
+        <div class="obs-btns">
+          <button type="button" data-pm="match">مطابق</button>
+          <button type="button" data-pm="no">لا</button>
+        </div>
+      </div>
+      <div class="obs-box">
+        <div class="obs-title">خائف</div>
+        <div class="obs-btns">
+          <button type="button" data-pf="afraid">خائف</button>
+          <button type="button" data-pf="no">لا</button>
+        </div>
+      </div>
+      <div class="obs-box">
+        <div class="obs-title">متضايق</div>
+        <div class="obs-btns">
+          <button type="button" data-pa="annoyed">متضايق</button>
+          <button type="button" data-pa="no">لا</button>
+        </div>
+      </div>
     </div>
 
     <div id="preopMonitorGate">
@@ -754,13 +782,15 @@
       age: 'العمر 23 سنة.',
       fasting: 'إي نعم، ملتزم بالصيام.',
       smoking: 'نعم، مدخن ومثبت بالسجل.',
-      fear: 'شوية خايف من العملية.'
+      fear: 'شوية خايف من العملية.',
+      annoyed: 'شوية متضايق من الانتظار.'
     };
     const DB_NAME = 'rafid_preop_audio_v1';
     const STORE = 'clips';
     let lastKey = 'name', recorder = null, chunks = [], audioMap = {};
     const player = new Audio();
     const state = JSON.parse(localStorage.getItem('rafid_preop_state') || '{}');
+    let audioCtx = null, sourceNode = null;
 
     function openDb() {
       return new Promise((res, rej) => {
@@ -786,25 +816,70 @@
     }
     fetch('./audio/rafid/audio-map.json').then(r => r.ok ? r.json() : {}).then(d => audioMap = d || {}).catch(() => {});
 
+    function makeGrittyCurve(amount = 28) {
+      const n = 256, curve = new Float32Array(n);
+      for (let i = 0; i < n; i++) {
+        const x = (i * 2) / n - 1;
+        curve[i] = ((3 + amount) * x * 20 * (Math.PI / 180)) / (Math.PI + amount * Math.abs(x));
+      }
+      return curve;
+    }
+
+    function playWithTone(srcUrl) {
+      const tone = document.getElementById('preopToneSel').value;
+      player.pause();
+      player.src = srcUrl;
+      player.playbackRate = tone === 'deep' ? 0.88 : (tone === 'gritty' ? 0.94 : 1.0);
+
+      try {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (AudioContextClass) {
+          if (!audioCtx) audioCtx = new AudioContextClass();
+          if (audioCtx.state === 'suspended') audioCtx.resume();
+          if (!sourceNode) sourceNode = audioCtx.createMediaElementSource(player);
+          sourceNode.disconnect();
+
+          if (tone === 'normal') {
+            sourceNode.connect(audioCtx.destination);
+          } else {
+            const filter = audioCtx.createBiquadFilter();
+            filter.type = 'lowshelf';
+            filter.frequency.value = tone === 'deep' ? 240 : 320;
+            filter.gain.value = tone === 'deep' ? 9 : 6;
+
+            const shaper = audioCtx.createWaveShaper();
+            shaper.curve = tone === 'gritty' ? makeGrittyCurve(45) : makeGrittyCurve(14);
+
+            sourceNode.connect(filter);
+            filter.connect(shaper);
+            shaper.connect(audioCtx.destination);
+          }
+        }
+      } catch (_) {}
+
+      player.play().catch(() => {});
+    }
+
     async function playPatient(key) {
       lastKey = key;
       const text = ANSWERS[key] || ANSWERS.name;
       document.getElementById('preopReply').textContent = text;
       const blob = await getClip(key);
       if (blob) {
-        player.src = URL.createObjectURL(blob);
-        player.play().catch(() => {});
+        playWithTone(URL.createObjectURL(blob));
         return;
       }
       if (audioMap[key]) {
-        player.src = audioMap[key];
-        player.play().catch(() => {});
+        playWithTone(audioMap[key]);
         return;
       }
       if ('speechSynthesis' in window) {
         speechSynthesis.cancel();
         const u = new SpeechSynthesisUtterance(text);
         u.lang = 'ar-SA';
+        const tone = document.getElementById('preopToneSel').value;
+        u.pitch = tone === 'deep' ? 0.72 : (tone === 'gritty' ? 0.84 : 1.0);
+        u.rate = tone === 'deep' ? 0.90 : 0.96;
         speechSynthesis.speak(u);
       }
     }
@@ -815,12 +890,14 @@
       if (/صيام|صايم|أكل|شرب/.test(s)) return 'fasting';
       if (/دخن|مدخن|جكاير|تدخين/.test(s)) return 'smoking';
       if (/خايف|خوف|متوتر|مرتاح/.test(s)) return 'fear';
+      if (/متضايق|ضوجان|عصبي|منزعج/.test(s)) return 'annoyed';
       return 'name';
     }
 
     function paintPicks() {
       document.querySelectorAll('[data-pm]').forEach(b => b.classList.toggle('active-pick', state.match === b.dataset.pm));
       document.querySelectorAll('[data-pf]').forEach(b => b.classList.toggle('active-pick', state.fear === b.dataset.pf));
+      document.querySelectorAll('[data-pa]').forEach(b => b.classList.toggle('active-pick', state.annoyed === b.dataset.pa));
       document.querySelectorAll('[data-ps]').forEach(b => b.classList.toggle('active-pick', state.stability === b.dataset.ps));
       document.querySelectorAll('[data-pd]').forEach(b => b.classList.toggle('active-pick', state.decision === b.dataset.pd));
     }
@@ -829,7 +906,7 @@
       localStorage.setItem('rafid_preop_state', JSON.stringify(state));
       paintPicks();
       document.getElementById('preopSummary').textContent =
-        `المطابقة: ${state.match || '-'} | الخوف: ${state.fear || '-'} | الحالة: ${state.stability || '-'} | القرار: ${state.decision || '-'}`;
+        `المطابقة: ${state.match || '-'} | الخوف: ${state.fear || '-'} | متضايق: ${state.annoyed || '-'} | الحالة: ${state.stability || '-'} | القرار: ${state.decision || '-'}`;
     }
 
     document.getElementById('preopEdgeBtn').onclick = () => document.getElementById('preopDrawer').classList.toggle('open');
@@ -839,6 +916,7 @@
 
     document.querySelectorAll('[data-pm]').forEach(b => b.onclick = () => { state.match = b.dataset.pm; saveState(); });
     document.querySelectorAll('[data-pf]').forEach(b => b.onclick = () => { state.fear = b.dataset.pf; saveState(); });
+    document.querySelectorAll('[data-pa]').forEach(b => b.onclick = () => { state.annoyed = b.dataset.pa; saveState(); });
     document.querySelectorAll('[data-ps]').forEach(b => b.onclick = () => { state.stability = b.dataset.ps; saveState(); });
     document.querySelectorAll('[data-pd]').forEach(b => b.onclick = () => { state.decision = b.dataset.pd; saveState(); });
 
@@ -871,7 +949,8 @@
     };
 
     document.getElementById('preopExportBtn').onclick = async () => {
-      const map = {};
+      const tone = document.getElementById('preopToneSel').value;
+      const map = { _tone: tone };
       for (const k of Object.keys(ANSWERS)) {
         const blob = await getClip(k);
         if (!blob) continue;
