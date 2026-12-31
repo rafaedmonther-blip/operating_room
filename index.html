@@ -5,7 +5,21 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OR Simulator - K12 Patient Monitor</title>
   <style>
-    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #0a0f14; }
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #0a0f14; font-family: "Segoe UI", Tahoma, Arial, sans-serif; }
+
+    /* === Pre-Op Patient Chart Drawer (Isolated from K12 & FBX) === */
+    #preopEdgeBtn{position:fixed;top:16px;right:16px;z-index:50;padding:10px 14px;border-radius:12px;border:1px solid rgba(56,189,248,.5);background:rgba(15,23,38,.94);color:#e0f2fe;font-family:inherit;font-weight:700;font-size:13px;cursor:pointer;backdrop-filter:blur(8px);box-shadow:0 8px 22px rgba(0,0,0,.4)}
+    #preopEdgeBtn:hover{border-color:#38bdf8}
+    #preopDrawer{position:fixed;top:64px;right:16px;width:min(380px,calc(100vw - 32px));max-height:calc(100vh - 86px);overflow:auto;z-index:60;display:none;background:rgba(13,21,33,.96);color:#f1f5f9;border:1px solid rgba(148,163,184,.28);border-radius:16px;padding:14px;font-family:inherit;direction:rtl;backdrop-filter:blur(10px);box-shadow:0 20px 45px rgba(0,0,0,.55)}
+    #preopDrawer.open{display:block}
+    #preopDrawer .q-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:8px 0}
+    #preopDrawer button,#preopDrawer input[type="text"]{font-family:inherit;border-radius:9px;border:1px solid rgba(148,163,184,.28);background:#132236;color:#f1f5f9;padding:7px 9px;font-size:12px;cursor:pointer}
+    #preopDrawer button:hover:not(:disabled){border-color:#38bdf8}
+    #preopDrawer button:disabled{opacity:.45;cursor:not-allowed}
+    #preopDrawer button.active-pick{border-color:#38bdf8;background:rgba(56,189,248,.22);color:#e0f2fe}
+    #preopDrawer .reply{background:rgba(2,6,23,.72);border:1px solid rgba(148,163,184,.22);border-radius:10px;padding:9px;font-size:12.5px;min-height:46px;line-height:1.6;margin-bottom:8px}
+    #preopDrawer .step2{display:none;margin-top:8px;padding:9px;border-radius:10px;border:1px dashed rgba(245,158,11,.6);background:rgba(245,158,11,.08)}
+    #preopDrawer .step2.show{display:block}
   </style>
   <script type="importmap">
     {
@@ -172,11 +186,20 @@
       ctx.restore();
     }
 
+    let monitorNotified = false;
+
     function drawK12Monitor(dt) {
       const leadsCount = ['pad_RA', 'pad_LA', 'pad_LL'].filter((k) => attachedState[k]).length;
       const ecgOk = leadsCount === 3;
       const spo2Ok = attachedState.SpO2_oximeter;
       const nibpOk = attachedState.NIBP_cuff;
+
+      if (ecgOk && spo2Ok && nibpOk && !monitorNotified) {
+        monitorNotified = true;
+        if (typeof window.onPatientMonitorConnected === 'function') {
+          window.onPatientMonitorConnected();
+        }
+      }
 
       timePhase += dt;
       vitalTimer += dt;
@@ -454,6 +477,7 @@
         obj.position.copy(parent.worldToLocal(trayPos.clone()));
         attachedState[key] = false;
       });
+      monitorNotified = false;
     }
 
     function snapToSavedPatientSlot(key, obj) {
@@ -666,6 +690,207 @@
       renderer.render(scene, camera);
     }
     requestAnimationFrame(animate);
+  </script>
+
+  <!-- === Pre-Op Patient Chart Drawer (Isolated from K12 & FBX) === -->
+  <button type="button" id="preopEdgeBtn">طبلة المريض</button>
+  <aside id="preopDrawer" aria-label="طبلة المريض">
+    <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid rgba(148,163,184,.22);padding-bottom:8px;margin-bottom:8px;">
+      <strong>رافد منذر — 23 سنة • ASA II</strong>
+      <button type="button" id="preopCloseBtn">إغلاق</button>
+    </div>
+    <div style="font-size:12px;color:#bae6fd;margin-bottom:8px;">مدخن: نعم • العملية: استئصال الزائدة الدودية</div>
+
+    <div class="q-grid">
+      <button type="button" data-pq="name">ما الاسم؟</button>
+      <button type="button" data-pq="age">ما العمر؟</button>
+      <button type="button" data-pq="fasting">التزمت بالصيام؟</button>
+      <button type="button" data-pq="smoking">مدخن؟</button>
+      <button type="button" data-pq="fear" style="grid-column:span 2;">خايف؟</button>
+    </div>
+
+    <div style="display:flex;gap:6px;margin-bottom:8px;">
+      <input type="text" id="preopAskInput" placeholder="اكتب سؤالك للمريض..." style="flex:1;" />
+      <button type="button" id="preopAskBtn">اسأل</button>
+    </div>
+
+    <div class="reply" id="preopReply">اضغط سؤالاً أو اكتب سؤالك ليُسمع رد المريض فقط.</div>
+
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">
+      <button type="button" id="preopRecBtn">تسجيل رد بالمايك</button>
+      <button type="button" id="preopStopRecBtn" disabled>إيقاف التسجيل</button>
+      <button type="button" id="preopExportBtn">تصدير audio-map.json</button>
+    </div>
+
+    <div style="display:flex;gap:6px;margin-bottom:6px;">
+      <button type="button" data-pm="match" style="flex:1;">مطابق</button>
+      <button type="button" data-pm="no" style="flex:1;">لا</button>
+      <button type="button" data-pf="afraid" style="flex:1;">خائف</button>
+      <button type="button" data-pf="no" style="flex:1;">لا</button>
+    </div>
+
+    <div id="preopMonitorGate">
+      <button type="button" id="preopMonitorBtn" style="width:100%;">ربط المونيتر (اختبار/ربط)</button>
+    </div>
+
+    <div class="step2" id="preopStep2">
+      <div style="font-size:12px;font-weight:700;color:#fcd34d;margin-bottom:6px;">قرار ما بعد ربط المونيتر (صامت):</div>
+      <div style="display:flex;gap:6px;margin-bottom:6px;">
+        <button type="button" data-ps="stable" style="flex:1;">مستقر الحالة</button>
+        <button type="button" data-ps="unstable" style="flex:1;">غير مستقر</button>
+      </div>
+      <div style="display:flex;gap:6px;">
+        <button type="button" data-pd="complete" style="flex:1;">إكمال العملية</button>
+        <button type="button" data-pd="delay" style="flex:1;">تأجيل العملية</button>
+      </div>
+    </div>
+    <div id="preopSummary" style="font-size:12px;margin-top:8px;color:#cbd5e1;"></div>
+  </aside>
+
+  <script>
+  (() => {
+    const ANSWERS = {
+      name: 'الاسم رافد منذر.',
+      age: 'العمر 23 سنة.',
+      fasting: 'إي نعم، ملتزم بالصيام.',
+      smoking: 'نعم، مدخن ومثبت بالسجل.',
+      fear: 'شوية خايف من العملية.'
+    };
+    const DB_NAME = 'rafid_preop_audio_v1';
+    const STORE = 'clips';
+    let lastKey = 'name', recorder = null, chunks = [], audioMap = {};
+    const player = new Audio();
+    const state = JSON.parse(localStorage.getItem('rafid_preop_state') || '{}');
+
+    function openDb() {
+      return new Promise((res, rej) => {
+        const req = indexedDB.open(DB_NAME, 1);
+        req.onupgradeneeded = () => req.result.createObjectStore(STORE);
+        req.onsuccess = () => res(req.result);
+        req.onerror = () => rej(req.error);
+      });
+    }
+    async function saveClip(key, blob) {
+      const db = await openDb();
+      const tx = db.transaction(STORE, 'readwrite');
+      tx.objectStore(STORE).put(blob, key);
+    }
+    async function getClip(key) {
+      const db = await openDb();
+      return new Promise(res => {
+        const tx = db.transaction(STORE, 'readonly');
+        const req = tx.objectStore(STORE).get(key);
+        req.onsuccess = () => res(req.result || null);
+        req.onerror = () => res(null);
+      });
+    }
+    fetch('./audio/rafid/audio-map.json').then(r => r.ok ? r.json() : {}).then(d => audioMap = d || {}).catch(() => {});
+
+    async function playPatient(key) {
+      lastKey = key;
+      const text = ANSWERS[key] || ANSWERS.name;
+      document.getElementById('preopReply').textContent = text;
+      const blob = await getClip(key);
+      if (blob) {
+        player.src = URL.createObjectURL(blob);
+        player.play().catch(() => {});
+        return;
+      }
+      if (audioMap[key]) {
+        player.src = audioMap[key];
+        player.play().catch(() => {});
+        return;
+      }
+      if ('speechSynthesis' in window) {
+        speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(text);
+        u.lang = 'ar-SA';
+        speechSynthesis.speak(u);
+      }
+    }
+
+    function detectKey(q) {
+      const s = (q || '').trim();
+      if (/عمر|سنة|كم عمر/.test(s)) return 'age';
+      if (/صيام|صايم|أكل|شرب/.test(s)) return 'fasting';
+      if (/دخن|مدخن|جكاير|تدخين/.test(s)) return 'smoking';
+      if (/خايف|خوف|متوتر|مرتاح/.test(s)) return 'fear';
+      return 'name';
+    }
+
+    function paintPicks() {
+      document.querySelectorAll('[data-pm]').forEach(b => b.classList.toggle('active-pick', state.match === b.dataset.pm));
+      document.querySelectorAll('[data-pf]').forEach(b => b.classList.toggle('active-pick', state.fear === b.dataset.pf));
+      document.querySelectorAll('[data-ps]').forEach(b => b.classList.toggle('active-pick', state.stability === b.dataset.ps));
+      document.querySelectorAll('[data-pd]').forEach(b => b.classList.toggle('active-pick', state.decision === b.dataset.pd));
+    }
+
+    function saveState() {
+      localStorage.setItem('rafid_preop_state', JSON.stringify(state));
+      paintPicks();
+      document.getElementById('preopSummary').textContent =
+        `المطابقة: ${state.match || '-'} | الخوف: ${state.fear || '-'} | الحالة: ${state.stability || '-'} | القرار: ${state.decision || '-'}`;
+    }
+
+    document.getElementById('preopEdgeBtn').onclick = () => document.getElementById('preopDrawer').classList.toggle('open');
+    document.getElementById('preopCloseBtn').onclick = () => document.getElementById('preopDrawer').classList.remove('open');
+    document.querySelectorAll('[data-pq]').forEach(b => b.onclick = () => playPatient(b.dataset.pq));
+    document.getElementById('preopAskBtn').onclick = () => playPatient(detectKey(document.getElementById('preopAskInput').value));
+
+    document.querySelectorAll('[data-pm]').forEach(b => b.onclick = () => { state.match = b.dataset.pm; saveState(); });
+    document.querySelectorAll('[data-pf]').forEach(b => b.onclick = () => { state.fear = b.dataset.pf; saveState(); });
+    document.querySelectorAll('[data-ps]').forEach(b => b.onclick = () => { state.stability = b.dataset.ps; saveState(); });
+    document.querySelectorAll('[data-pd]').forEach(b => b.onclick = () => { state.decision = b.dataset.pd; saveState(); });
+
+    const openMonitorStep = () => {
+      document.getElementById('preopDrawer').classList.add('open');
+      document.getElementById('preopStep2').classList.add('show');
+    };
+    document.getElementById('preopMonitorBtn').onclick = openMonitorStep;
+    window.onPatientMonitorConnected = openMonitorStep;
+
+    document.getElementById('preopRecBtn').onclick = async () => {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      chunks = [];
+      recorder = new MediaRecorder(stream);
+      recorder.ondataavailable = e => chunks.push(e.data);
+      recorder.onstop = async () => {
+        const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
+        await saveClip(lastKey, blob);
+        stream.getTracks().forEach(t => t.stop());
+        document.getElementById('preopReply').textContent = `تم حفظ تسجيل المريض لـ (${lastKey}) محلياً.`;
+      };
+      recorder.start();
+      document.getElementById('preopRecBtn').disabled = true;
+      document.getElementById('preopStopRecBtn').disabled = false;
+    };
+    document.getElementById('preopStopRecBtn').onclick = () => {
+      if (recorder && recorder.state !== 'inactive') recorder.stop();
+      document.getElementById('preopRecBtn').disabled = false;
+      document.getElementById('preopStopRecBtn').disabled = true;
+    };
+
+    document.getElementById('preopExportBtn').onclick = async () => {
+      const map = {};
+      for (const k of Object.keys(ANSWERS)) {
+        const blob = await getClip(k);
+        if (!blob) continue;
+        const ext = blob.type.includes('mp4') ? 'm4a' : 'webm';
+        const file = `audio/rafid/${k}.${ext}`;
+        map[k] = file;
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `${k}.${ext}`;
+        a.click();
+      }
+      const jsonBlob = new Blob([JSON.stringify(map, null, 2)], { type: 'application/json' });
+      const ja = document.createElement('a');
+      ja.href = URL.createObjectURL(jsonBlob);
+      ja.download = 'audio-map.json';
+      ja.click();
+    };
+    saveState();
+  })();
   </script>
 </body>
 </html>
