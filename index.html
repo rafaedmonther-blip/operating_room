@@ -18,6 +18,7 @@
     #preopDrawer button:disabled{opacity:.45;cursor:not-allowed}
     #preopDrawer button.active-pick{border-color:#38bdf8;background:rgba(56,189,248,.22);color:#e0f2fe}
     #preopDrawer .reply{background:rgba(2,6,23,.72);border:1px solid rgba(148,163,184,.22);border-radius:10px;padding:9px;font-size:12.5px;min-height:46px;line-height:1.6;margin-bottom:8px}
+    #preopDrawer .reply.out-of-scope{border-color:rgba(245,158,11,.55);color:#fde68a}
     #preopDrawer .obs-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:6px}
     #preopDrawer .obs-box{background:rgba(2,6,23,.55);border:1px solid rgba(148,163,184,.18);border-radius:10px;padding:6px;text-align:center}
     #preopDrawer .obs-title{font-size:11px;color:#bae6fd;margin-bottom:5px;font-weight:700}
@@ -707,20 +708,23 @@
     <div style="font-size:12px;color:#bae6fd;margin-bottom:8px;">مدخن: نعم • العملية: استئصال الزائدة الدودية</div>
 
     <div class="q-grid">
+      <button type="button" data-pq="greeting">شلونك؟</button>
       <button type="button" data-pq="name">ما الاسم؟</button>
       <button type="button" data-pq="age">ما العمر؟</button>
+      <button type="button" data-pq="job">شنو تشتغل؟</button>
+      <button type="button" data-pq="marital">متزوج لو لا؟</button>
       <button type="button" data-pq="fasting">التزمت بالصيام؟</button>
       <button type="button" data-pq="smoking">مدخن؟</button>
       <button type="button" data-pq="fear">خايف؟</button>
-      <button type="button" data-pq="annoyed">متضايق؟</button>
+      <button type="button" data-pq="annoyed" style="grid-column:span 2;">متضايق؟</button>
     </div>
 
     <div style="display:flex;gap:6px;margin-bottom:8px;">
-      <input type="text" id="preopAskInput" placeholder="اكتب سؤالك للمريض..." style="flex:1;" />
+      <input type="text" id="preopAskInput" placeholder="اسأل المريض قبل العملية..." style="flex:1;" />
       <button type="button" id="preopAskBtn">اسأل</button>
     </div>
 
-    <div class="reply" id="preopReply">اضغط سؤالاً أو اكتب سؤالك ليُسمع رد المريض فقط.</div>
+    <div class="reply" id="preopReply">اسأل المريض قبل العملية باللغة العربية ليُسمع رده فقط.</div>
 
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;align-items:center;">
       <button type="button" id="preopRecBtn">تسجيل رد بالمايك</button>
@@ -778,13 +782,25 @@
   <script>
   (() => {
     const ANSWERS = {
+      greeting: 'الحمد لله دكتور، شوية متوتر بس بخير.',
       name: 'الاسم رافد منذر.',
       age: 'العمر 23 سنة.',
+      job: 'أشتغل عمل حر وما عندي إجازة مرضية حالياً.',
+      marital: 'لا، أعزب.',
       fasting: 'إي نعم، ملتزم بالصيام.',
       smoking: 'نعم، مدخن ومثبت بالسجل.',
       fear: 'شوية خايف من العملية.',
-      annoyed: 'شوية متضايق من الانتظار.'
+      annoyed: 'شوية متضايق من الانتظار.',
+      surgery: 'العملية استئصال الزائدة الدودية، وتصنيفي ASA II.',
+      allergy: 'ما عندي حساسية معروفة من أدوية التخدير.',
+      meds: 'ما آخذ أدوية سيولة حالياً، وإذا اكو دواء لازم ينقطع دكتورك يحدده.',
+      consent: 'وقّعت الموافقة المستنيرة والتاريخ الطبي واضح بالملف.',
+      monitor: 'جاهز لربط المونيتر والأقطاب قبل التخدير.'
     };
+    const REQUIRED_PREFIX = 'قبل العملية';
+    const ARABIC_ONLY_Q_RE = /^[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\s؟\?،,.\-!]+$/;
+    const OUT_OF_SCOPE_MSG = 'هذا السؤال خارج نطاق المريض والعملية (مثل السياسة أو الأخبار). اسأل فقط عن المريض أو التحضير.';
+
     const DB_NAME = 'rafid_preop_audio_v1';
     const STORE = 'clips';
     let lastKey = 'name', recorder = null, chunks = [], audioMap = {};
@@ -862,8 +878,10 @@
 
     async function playPatient(key) {
       lastKey = key;
+      const replyEl = document.getElementById('preopReply');
+      replyEl.classList.remove('out-of-scope');
       const text = ANSWERS[key] || ANSWERS.name;
-      document.getElementById('preopReply').textContent = text;
+      replyEl.textContent = text;
       const blob = await getClip(key);
       if (blob) {
         playWithTone(URL.createObjectURL(blob));
@@ -884,14 +902,27 @@
       }
     }
 
-    function detectKey(q) {
-      const s = (q || '').trim();
-      if (/عمر|سنة|كم عمر/.test(s)) return 'age';
-      if (/صيام|صايم|أكل|شرب/.test(s)) return 'fasting';
-      if (/دخن|مدخن|جكاير|تدخين/.test(s)) return 'smoking';
-      if (/خايف|خوف|متوتر|مرتاح/.test(s)) return 'fear';
-      if (/متضايق|ضوجان|عصبي|منزعج/.test(s)) return 'annoyed';
-      return 'name';
+    function detectPreopKey(q) {
+      const s = (q || '').trim().toLowerCase();
+      if (!s) return { outOfScope: true };
+      if (/سياس|حكوم|انتخاب|برلمان|وزير|رئيس|حزب|حرب|اقتصاد|دولار|بورصة|طقس|مطر|مباراة|طوبة|كرة|فلم|مسلسل|أخبار|اخبار/.test(s)) {
+        return { outOfScope: true };
+      }
+      if (/شلونك|كيفك|أخبارك|اخبارك|عامل إيه|مرحبا|السلام/.test(s)) return { key: 'greeting' };
+      if (/شغل|تشتغل|وظيفة|مهنة|عملك|دوام/.test(s)) return { key: 'job' };
+      if (/متزوج|أعزب|اعزب|عازب|زوجة|أولاد|اطفال|عائلة/.test(s)) return { key: 'marital' };
+      if (/عمر|سنة|كم عمر|عمرك|مواليد/.test(s)) return { key: 'age' };
+      if (/صيام|صايم|أكل|اكل|شرب|ماء|سوائل|فطور/.test(s)) return { key: 'fasting' };
+      if (/دخن|مدخن|جكاير|تدخين|سجائر|نرجيلة/.test(s)) return { key: 'smoking' };
+      if (/خايف|خوف|متوتر|مرتاح|قلق|رهبة/.test(s)) return { key: 'fear' };
+      if (/متضايق|ضوجان|عصبي|منزعج|انتظار/.test(s)) return { key: 'annoyed' };
+      if (/حساسية|حساسيه|اليرجي|بنسلين|تفاعل/.test(s)) return { key: 'allergy' };
+      if (/دواء|ادوية|أدوية|علاج|سيولة|ضغط|سكر|إنسولين|انسولين/.test(s)) return { key: 'meds' };
+      if (/موافقة|موافقه|توقيع|إقرار|اقرار|تاريخ/.test(s)) return { key: 'consent' };
+      if (/مونيتر|مونتر|أقطاب|اقطاب|ecg|spo2|nibp|تخدير|بنج/.test(s)) return { key: 'monitor' };
+      if (/عملية|عمليه|زائدة|زايدة|تشخيص|asa|تحضير|استعداد|قبل/.test(s)) return { key: 'surgery' };
+      if (/اسم|من أنت|من انت|هوية|بطاقة/.test(s)) return { key: 'name' };
+      return { outOfScope: true };
     }
 
     function paintPicks() {
@@ -909,10 +940,40 @@
         `المطابقة: ${state.match || '-'} | الخوف: ${state.fear || '-'} | متضايق: ${state.annoyed || '-'} | الحالة: ${state.stability || '-'} | القرار: ${state.decision || '-'}`;
     }
 
+    function submitTypedQuestion() {
+      const inp = document.getElementById('preopAskInput');
+      const raw = (inp.value || '').trim();
+      const replyEl = document.getElementById('preopReply');
+
+      if (!raw.includes(REQUIRED_PREFIX) || !ARABIC_ONLY_Q_RE.test(raw)) {
+        if ('speechSynthesis' in window) speechSynthesis.cancel();
+        player.pause();
+        replyEl.classList.add('out-of-scope');
+        replyEl.textContent = 'يجب كتابة «قبل العملية» باللغة العربية ضمن السؤال.';
+        return;
+      }
+
+      const res = detectPreopKey(raw);
+      if (res.outOfScope) {
+        if ('speechSynthesis' in window) speechSynthesis.cancel();
+        player.pause();
+        replyEl.classList.add('out-of-scope');
+        replyEl.textContent = OUT_OF_SCOPE_MSG;
+        return;
+      }
+      playPatient(res.key);
+    }
+
     document.getElementById('preopEdgeBtn').onclick = () => document.getElementById('preopDrawer').classList.toggle('open');
     document.getElementById('preopCloseBtn').onclick = () => document.getElementById('preopDrawer').classList.remove('open');
     document.querySelectorAll('[data-pq]').forEach(b => b.onclick = () => playPatient(b.dataset.pq));
-    document.getElementById('preopAskBtn').onclick = () => playPatient(detectKey(document.getElementById('preopAskInput').value));
+    document.getElementById('preopAskBtn').onclick = submitTypedQuestion;
+    document.getElementById('preopAskInput').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        submitTypedQuestion();
+      }
+    });
 
     document.querySelectorAll('[data-pm]').forEach(b => b.onclick = () => { state.match = b.dataset.pm; saveState(); });
     document.querySelectorAll('[data-pf]').forEach(b => b.onclick = () => { state.fear = b.dataset.pf; saveState(); });
@@ -936,7 +997,9 @@
         const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
         await saveClip(lastKey, blob);
         stream.getTracks().forEach(t => t.stop());
-        document.getElementById('preopReply').textContent = `تم حفظ تسجيل المريض لـ (${lastKey}) محلياً.`;
+        const replyEl = document.getElementById('preopReply');
+        replyEl.classList.remove('out-of-scope');
+        replyEl.textContent = `تم حفظ تسجيل المريض لـ (${lastKey}) محلياً.`;
       };
       recorder.start();
       document.getElementById('preopRecBtn').disabled = true;
