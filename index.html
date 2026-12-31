@@ -13,7 +13,7 @@
     #preopDrawer{position:fixed;top:64px;right:16px;width:min(390px,calc(100vw - 32px));max-height:calc(100vh - 86px);overflow:auto;z-index:60;display:none;background:rgba(13,21,33,.96);color:#f1f5f9;border:1px solid rgba(148,163,184,.28);border-radius:16px;padding:14px;font-family:inherit;direction:rtl;backdrop-filter:blur(10px);box-shadow:0 20px 45px rgba(0,0,0,.55)}
     #preopDrawer.open{display:block}
     #preopDrawer .q-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:8px 0}
-    #preopDrawer button,#preopDrawer input[type="text"],#preopDrawer select{font-family:inherit;border-radius:9px;border:1px solid rgba(148,163,184,.28);background:#132236;color:#f1f5f9;padding:7px 9px;font-size:12px;cursor:pointer}
+    #preopDrawer button,#preopDrawer input[type="text"]{font-family:inherit;border-radius:9px;border:1px solid rgba(148,163,184,.28);background:#132236;color:#f1f5f9;padding:7px 9px;font-size:12px;cursor:pointer}
     #preopDrawer button:hover:not(:disabled){border-color:#38bdf8}
     #preopDrawer button:disabled{opacity:.45;cursor:not-allowed}
     #preopDrawer button.active-pick{border-color:#38bdf8;background:rgba(56,189,248,.22);color:#e0f2fe}
@@ -26,6 +26,9 @@
     #preopDrawer .obs-btns button{flex:1;padding:5px 4px;font-size:11.5px}
     #preopDrawer .step2{display:none;margin-top:8px;padding:9px;border-radius:10px;border:1px dashed rgba(245,158,11,.6);background:rgba(245,158,11,.08)}
     #preopDrawer .step2.show{display:block}
+    #preopDrawer .verdict-box{margin-top:8px;padding:9px;border-radius:10px;border:1px solid rgba(148,163,184,.28);background:rgba(2,6,23,.72);font-size:12px;line-height:1.6}
+    #preopDrawer .verdict-box.ok{border-color:rgba(34,197,94,.75);background:rgba(34,197,94,.12);color:#bbf7d0}
+    #preopDrawer .verdict-box.warn{border-color:rgba(239,68,68,.75);background:rgba(239,68,68,.12);color:#fecaca}
   </style>
   <script type="importmap">
     {
@@ -76,7 +79,7 @@
       pad_LL:        { aliases: ['pad_LL', 'ECG_LL', 'ecg_ll'] }
     };
 
-    const attachedState = {
+    const attachedState = window.attachedState = {
       NIBP_cuff: false,
       SpO2_oximeter: false,
       pad_RA: false,
@@ -484,6 +487,7 @@
         attachedState[key] = false;
       });
       monitorNotified = false;
+      window.dispatchEvent(new Event('preop-sensors-changed'));
     }
 
     function snapToSavedPatientSlot(key, obj) {
@@ -643,6 +647,7 @@
 
       if (slot && currentWorld.distanceTo(slot.pos) <= maxSnap) {
         snapToSavedPatientSlot(key, activeSensor);
+        window.dispatchEvent(new Event('preop-sensors-changed'));
       } else {
         const safeWorld = resolveSensorCollisions(key, currentWorld);
         const parent = activeSensor.parent || scene;
@@ -724,18 +729,7 @@
       <button type="button" id="preopAskBtn">اسأل</button>
     </div>
 
-    <div class="reply" id="preopReply">اسأل المريض قبل العملية باللغة العربية ليُسمع رده فقط.</div>
-
-    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;align-items:center;">
-      <button type="button" id="preopRecBtn">تسجيل رد بالمايك</button>
-      <button type="button" id="preopStopRecBtn" disabled>إيقاف التسجيل</button>
-      <select id="preopToneSel" title="نبرة صوت المريض">
-        <option value="normal">نبرة: طبيعي</option>
-        <option value="gritty">نبرة: خشن خفيف</option>
-        <option value="deep">نبرة: أثقل شوية</option>
-      </select>
-      <button type="button" id="preopExportBtn">تصدير audio-map.json</button>
-    </div>
+    <div class="reply" id="preopReply">اسأل المريض قبل العملية باللغة العربية ليُسمع رده بصوت المتصفح.</div>
 
     <div class="obs-grid">
       <div class="obs-box">
@@ -777,6 +771,7 @@
       </div>
     </div>
     <div id="preopSummary" style="font-size:12px;margin-top:8px;color:#cbd5e1;"></div>
+    <div class="verdict-box" id="preopVerdict">النقاط: 0 | الحالة: بانتظار التقييم والقرار.</div>
   </aside>
 
   <script>
@@ -801,105 +796,38 @@
     const ARABIC_ONLY_Q_RE = /^[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\s؟\?،,.\-!]+$/;
     const OUT_OF_SCOPE_MSG = 'هذا السؤال خارج نطاق المريض والعملية (مثل السياسة أو الأخبار). اسأل فقط عن المريض أو التحضير.';
 
-    const DB_NAME = 'rafid_preop_audio_v1';
-    const STORE = 'clips';
-    let lastKey = 'name', recorder = null, chunks = [], audioMap = {};
-    const player = new Audio();
     const state = JSON.parse(localStorage.getItem('rafid_preop_state') || '{}');
-    let audioCtx = null, sourceNode = null;
 
-    function openDb() {
-      return new Promise((res, rej) => {
-        const req = indexedDB.open(DB_NAME, 1);
-        req.onupgradeneeded = () => req.result.createObjectStore(STORE);
-        req.onsuccess = () => res(req.result);
-        req.onerror = () => rej(req.error);
-      });
-    }
-    async function saveClip(key, blob) {
-      const db = await openDb();
-      const tx = db.transaction(STORE, 'readwrite');
-      tx.objectStore(STORE).put(blob, key);
-    }
-    async function getClip(key) {
-      const db = await openDb();
-      return new Promise(res => {
-        const tx = db.transaction(STORE, 'readonly');
-        const req = tx.objectStore(STORE).get(key);
-        req.onsuccess = () => res(req.result || null);
-        req.onerror = () => res(null);
-      });
-    }
-    fetch('./audio/rafid/audio-map.json').then(r => r.ok ? r.json() : {}).then(d => audioMap = d || {}).catch(() => {});
-
-    function makeGrittyCurve(amount = 28) {
-      const n = 256, curve = new Float32Array(n);
-      for (let i = 0; i < n; i++) {
-        const x = (i * 2) / n - 1;
-        curve[i] = ((3 + amount) * x * 20 * (Math.PI / 180)) / (Math.PI + amount * Math.abs(x));
-      }
-      return curve;
+    function pickArabicVoice() {
+      if (!('speechSynthesis' in window) || !speechSynthesis.getVoices) return null;
+      const voices = speechSynthesis.getVoices() || [];
+      return voices.find(v => /^ar(-|_|$)/i.test(v.lang || '')) || voices.find(v => /ar/i.test(v.lang || '')) || null;
     }
 
-    function playWithTone(srcUrl) {
-      const tone = document.getElementById('preopToneSel').value;
-      player.pause();
-      player.src = srcUrl;
-      player.playbackRate = tone === 'deep' ? 0.88 : (tone === 'gritty' ? 0.94 : 1.0);
-
-      try {
-        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-        if (AudioContextClass) {
-          if (!audioCtx) audioCtx = new AudioContextClass();
-          if (audioCtx.state === 'suspended') audioCtx.resume();
-          if (!sourceNode) sourceNode = audioCtx.createMediaElementSource(player);
-          sourceNode.disconnect();
-
-          if (tone === 'normal') {
-            sourceNode.connect(audioCtx.destination);
-          } else {
-            const filter = audioCtx.createBiquadFilter();
-            filter.type = 'lowshelf';
-            filter.frequency.value = tone === 'deep' ? 240 : 320;
-            filter.gain.value = tone === 'deep' ? 9 : 6;
-
-            const shaper = audioCtx.createWaveShaper();
-            shaper.curve = tone === 'gritty' ? makeGrittyCurve(45) : makeGrittyCurve(14);
-
-            sourceNode.connect(filter);
-            filter.connect(shaper);
-            shaper.connect(audioCtx.destination);
-          }
-        }
-      } catch (_) {}
-
-      player.play().catch(() => {});
+    if ('speechSynthesis' in window && speechSynthesis.addEventListener) {
+      speechSynthesis.addEventListener('voiceschanged', () => { pickArabicVoice(); });
     }
 
-    async function playPatient(key) {
-      lastKey = key;
+    function speakSmooth(text) {
+      if (!('speechSynthesis' in window)) return;
+      speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      const voice = pickArabicVoice();
+      if (voice) u.voice = voice;
+      u.lang = (voice && voice.lang) || 'ar-SA';
+      // نبرة ناعمة وواضحة بدون أي خشونة أو فلترة
+      u.pitch = 1.0;
+      u.rate = 0.96;
+      u.volume = 1.0;
+      speechSynthesis.speak(u);
+    }
+
+    function playPatient(key) {
       const replyEl = document.getElementById('preopReply');
       replyEl.classList.remove('out-of-scope');
       const text = ANSWERS[key] || ANSWERS.name;
       replyEl.textContent = text;
-      const blob = await getClip(key);
-      if (blob) {
-        playWithTone(URL.createObjectURL(blob));
-        return;
-      }
-      if (audioMap[key]) {
-        playWithTone(audioMap[key]);
-        return;
-      }
-      if ('speechSynthesis' in window) {
-        speechSynthesis.cancel();
-        const u = new SpeechSynthesisUtterance(text);
-        u.lang = 'ar-SA';
-        const tone = document.getElementById('preopToneSel').value;
-        u.pitch = tone === 'deep' ? 0.72 : (tone === 'gritty' ? 0.84 : 1.0);
-        u.rate = tone === 'deep' ? 0.90 : 0.96;
-        speechSynthesis.speak(u);
-      }
+      speakSmooth(text);
     }
 
     function detectPreopKey(q) {
@@ -933,11 +861,70 @@
       document.querySelectorAll('[data-pd]').forEach(b => b.classList.toggle('active-pick', state.decision === b.dataset.pd));
     }
 
-    function saveState() {
+    function getSensorStatus() {
+      const attached = Object.values(window.attachedState || {});
+      const total = attached.length || 5;
+      const okCount = attached.filter(Boolean).length;
+      const allOk = okCount === total;
+      return { okCount, total, allOk };
+    }
+
+    function evaluatePreop(triggerDecision) {
+      const sensor = getSensorStatus();
+      const checks = [
+        { ok: state.match === 'match', label: 'المطابقة (مطابق)' },
+        { ok: state.fear === 'afraid', label: 'الخوف (خائف)' },
+        { ok: state.annoyed === 'no', label: 'الانزعاج (لا)' },
+        { ok: state.stability === 'stable', label: 'الحالة (مستقر الحالة)' },
+        { ok: sensor.allOk, label: `ربط الأقطاب وECG (${sensor.okCount}/${sensor.total})` }
+      ];
+      const errors = checks.filter(c => !c.ok).map(c => c.label);
+      const baseScore = (checks.length - errors.length) * 20;
+
+      const verdictEl = document.getElementById('preopVerdict');
+      verdictEl.classList.remove('ok', 'warn');
+
+      if (!state.decision) {
+        const penalty = errors.length * 10;
+        const score = Math.max(0, baseScore - penalty);
+        verdictEl.textContent = `النقاط: ${score}/100 | اختر القرار النهائي (إكمال أو تأجيل).`;
+        return;
+      }
+
+      if (state.decision === 'complete' && errors.length === 0) {
+        state.score = 100;
+        state.result = 'pass';
+        localStorage.setItem('rafid_preop_state', JSON.stringify(state));
+        verdictEl.classList.add('ok');
+        verdictEl.textContent = 'صح — تم التحقق من المطابقة والأقطاب والـ ECG بدون أي خربطة، ويمكن بدء العملية. النقاط: 100/100';
+        return;
+      }
+
+      const decisionPenalty = state.decision === 'delay' ? 30 : 0;
+      const score = Math.max(0, baseScore - errors.length * 15 - decisionPenalty);
+      state.score = score;
+      state.result = 'fail';
+      localStorage.setItem('rafid_preop_state', JSON.stringify(state));
+
+      const reasons = [];
+      if (state.decision === 'delay') reasons.push('تم اختيار تأجيل العملية رغم جاهزية المريض');
+      if (errors.length) reasons.push(`نقص/خطأ في: ${errors.join('، ')}`);
+      verdictEl.classList.add('warn');
+      verdictEl.textContent = `تحذير: خطأ — ${reasons.join(' | ')}. خسرت نقاط! المجموع: ${score}/100`;
+      if (triggerDecision) {
+        const replyEl = document.getElementById('preopReply');
+        replyEl.classList.add('out-of-scope');
+        replyEl.textContent = `تحذير: ${reasons.join(' — ')}.`;
+      }
+    }
+
+    function saveState(triggerDecision = false) {
       localStorage.setItem('rafid_preop_state', JSON.stringify(state));
       paintPicks();
+      const sensor = getSensorStatus();
       document.getElementById('preopSummary').textContent =
-        `المطابقة: ${state.match || '-'} | الخوف: ${state.fear || '-'} | متضايق: ${state.annoyed || '-'} | الحالة: ${state.stability || '-'} | القرار: ${state.decision || '-'}`;
+        `المطابقة: ${state.match || '-'} | الخوف: ${state.fear || '-'} | متضايق: ${state.annoyed || '-'} | الحالة: ${state.stability || '-'} | القرار: ${state.decision || '-'} | الأقطاب: ${sensor.okCount}/${sensor.total}`;
+      evaluatePreop(triggerDecision);
     }
 
     function submitTypedQuestion() {
@@ -947,7 +934,6 @@
 
       if (!raw.includes(REQUIRED_PREFIX) || !ARABIC_ONLY_Q_RE.test(raw)) {
         if ('speechSynthesis' in window) speechSynthesis.cancel();
-        player.pause();
         replyEl.classList.add('out-of-scope');
         replyEl.textContent = 'يجب كتابة «قبل العملية» باللغة العربية ضمن السؤال.';
         return;
@@ -956,7 +942,6 @@
       const res = detectPreopKey(raw);
       if (res.outOfScope) {
         if ('speechSynthesis' in window) speechSynthesis.cancel();
-        player.pause();
         replyEl.classList.add('out-of-scope');
         replyEl.textContent = OUT_OF_SCOPE_MSG;
         return;
@@ -979,7 +964,7 @@
     document.querySelectorAll('[data-pf]').forEach(b => b.onclick = () => { state.fear = b.dataset.pf; saveState(); });
     document.querySelectorAll('[data-pa]').forEach(b => b.onclick = () => { state.annoyed = b.dataset.pa; saveState(); });
     document.querySelectorAll('[data-ps]').forEach(b => b.onclick = () => { state.stability = b.dataset.ps; saveState(); });
-    document.querySelectorAll('[data-pd]').forEach(b => b.onclick = () => { state.decision = b.dataset.pd; saveState(); });
+    document.querySelectorAll('[data-pd]').forEach(b => b.onclick = () => { state.decision = b.dataset.pd; saveState(true); });
 
     const openMonitorStep = () => {
       document.getElementById('preopDrawer').classList.add('open');
@@ -988,49 +973,7 @@
     document.getElementById('preopMonitorBtn').onclick = openMonitorStep;
     window.onPatientMonitorConnected = openMonitorStep;
 
-    document.getElementById('preopRecBtn').onclick = async () => {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      chunks = [];
-      recorder = new MediaRecorder(stream);
-      recorder.ondataavailable = e => chunks.push(e.data);
-      recorder.onstop = async () => {
-        const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
-        await saveClip(lastKey, blob);
-        stream.getTracks().forEach(t => t.stop());
-        const replyEl = document.getElementById('preopReply');
-        replyEl.classList.remove('out-of-scope');
-        replyEl.textContent = `تم حفظ تسجيل المريض لـ (${lastKey}) محلياً.`;
-      };
-      recorder.start();
-      document.getElementById('preopRecBtn').disabled = true;
-      document.getElementById('preopStopRecBtn').disabled = false;
-    };
-    document.getElementById('preopStopRecBtn').onclick = () => {
-      if (recorder && recorder.state !== 'inactive') recorder.stop();
-      document.getElementById('preopRecBtn').disabled = false;
-      document.getElementById('preopStopRecBtn').disabled = true;
-    };
-
-    document.getElementById('preopExportBtn').onclick = async () => {
-      const tone = document.getElementById('preopToneSel').value;
-      const map = { _tone: tone };
-      for (const k of Object.keys(ANSWERS)) {
-        const blob = await getClip(k);
-        if (!blob) continue;
-        const ext = blob.type.includes('mp4') ? 'm4a' : 'webm';
-        const file = `audio/rafid/${k}.${ext}`;
-        map[k] = file;
-        const a = document.createElement('a');
-        a.href = URL.createObjectURL(blob);
-        a.download = `${k}.${ext}`;
-        a.click();
-      }
-      const jsonBlob = new Blob([JSON.stringify(map, null, 2)], { type: 'application/json' });
-      const ja = document.createElement('a');
-      ja.href = URL.createObjectURL(jsonBlob);
-      ja.download = 'audio-map.json';
-      ja.click();
-    };
+    window.addEventListener('preop-sensors-changed', () => saveState(false));
     saveState();
   })();
   </script>
